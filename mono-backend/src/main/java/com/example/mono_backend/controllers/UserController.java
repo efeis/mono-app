@@ -2,10 +2,12 @@
 // handles user registration, login, profile management, and follow/unfollow operations
 package com.example.mono_backend.controllers;
 
-import com.example.mono_backend.model.User;
+import com.example.mono_backend.dto.CredentialsRequest;
 import com.example.mono_backend.repository.UserRepository;
+import com.example.mono_backend.service.AuthService;
 import com.example.mono_backend.service.FollowService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -20,34 +22,37 @@ public class UserController {
 
     private final UserRepository userRepository;
     private final FollowService followService;
+    private final AuthService authService;
 
     @Autowired
     public UserController(UserRepository userRepository,
-                          FollowService followService) {
+                          FollowService followService,
+                          AuthService authService) {
         this.userRepository = userRepository;
         this.followService  = followService;
+        this.authService    = authService;
     }
 
     // USER CREATION & AUTH
 
-    // register a new user account
+    // register a new user account (password is stored as a bcrypt hash)
     @PostMapping("/register")
-    public String registerUser(@RequestBody User user) {
-        if (userRepository.existsByUsernameIgnoreCase(user.getUsername())) {
-            return "taken"; // username already exists
+    public ResponseEntity<String> registerUser(@RequestBody CredentialsRequest req) {
+        var result = authService.register(req.username(), req.password());
+        if (result.status() == AuthService.Status.INVALID) {
+            return ResponseEntity.badRequest().body(result.status().code());
         }
-        userRepository.save(user);
-        return "ok";
+        return ResponseEntity.ok(result.status().code()); // "ok" or "taken"
     }
 
     // authenticate user login
     @PostMapping("/login")
-    public String loginUser(@RequestBody User loginReq) {
-        return userRepository.findByUsername(loginReq.getUsername())
-            .map(u -> u.getPassword().equals(loginReq.getPassword())
-                      ? "ok"
-                      : "wrong-password")
-            .orElse("not-found");
+    public ResponseEntity<String> loginUser(@RequestBody CredentialsRequest req) {
+        var result = authService.login(req.username(), req.password());
+        if (result.status() == AuthService.Status.INVALID) {
+            return ResponseEntity.badRequest().body(result.status().code());
+        }
+        return ResponseEntity.ok(result.status().code()); // "ok", "wrong-password" or "not-found"
     }
 
     // PROFILE MANAGEMENT

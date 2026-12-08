@@ -2,6 +2,7 @@
 // represents a user account in the database
 package com.example.mono_backend.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
 @Entity
@@ -16,7 +17,8 @@ public class User {
     @Column(nullable = false, unique = true) // required and unique
     private String username;
 
-    @Column(nullable = false) // required field
+    @Column(nullable = false) // bcrypt hash (legacy rows may still be plain text until next login)
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) // never serialized into a response
     private String password;
 
     @Column // optional field
