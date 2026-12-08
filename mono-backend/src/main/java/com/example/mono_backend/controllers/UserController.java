@@ -2,11 +2,17 @@
 // handles user registration, login, profile management, and follow/unfollow operations
 package com.example.mono_backend.controllers;
 
+import com.example.mono_backend.auth.BearerAuth;
+import com.example.mono_backend.auth.UnauthenticatedException;
 import com.example.mono_backend.dto.CredentialsRequest;
+import com.example.mono_backend.model.User;
 import com.example.mono_backend.repository.UserRepository;
 import com.example.mono_backend.service.AuthService;
 import com.example.mono_backend.service.FollowService;
+import com.example.mono_backend.service.SessionService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,6 +20,7 @@ import java.util.*;
 
 // controller for handling user-related operations
 // allows user registration, login, profile management, and follow/unfollow operations
+// register/login return a session token; endpoints that change data need "Authorization: Bearer <token>"
 
 @CrossOrigin(origins = "http://localhost:3000") // allow frontend requests
 @RestController
@@ -23,36 +30,59 @@ public class UserController {
     private final UserRepository userRepository;
     private final FollowService followService;
     private final AuthService authService;
+    private final SessionService sessionService;
+    private final BearerAuth bearerAuth;
 
     @Autowired
     public UserController(UserRepository userRepository,
                           FollowService followService,
-                          AuthService authService) {
+                          AuthService authService,
+                          SessionService sessionService,
+                          BearerAuth bearerAuth) {
         this.userRepository = userRepository;
         this.followService  = followService;
         this.authService    = authService;
+        this.sessionService = sessionService;
+        this.bearerAuth     = bearerAuth;
     }
 
     // USER CREATION & AUTH
 
-    // register a new user account (password is stored as a bcrypt hash)
+    // register a new user account (password is stored as a bcrypt hash) and log in right away
+    // response: {"result":"ok","username":..,"token":..} or {"result":"taken"|"invalid"}
     @PostMapping("/register")
-    public ResponseEntity<String> registerUser(@RequestBody CredentialsRequest req) {
-        var result = authService.register(req.username(), req.password());
-        if (result.status() == AuthService.Status.INVALID) {
-            return ResponseEntity.badRequest().body(result.status().code());
-        }
-        return ResponseEntity.ok(result.status().code()); // "ok" or "taken"
+    public ResponseEntity<Map<String, String>> registerUser(@RequestBody CredentialsRequest req) {
+        return authResponse(authService.register(req.username(), req.password()));
     }
 
     // authenticate user login
+    // response: {"result":"ok","username":..,"token":..} or {"result":"wrong-password"|"not-found"|"invalid"}
     @PostMapping("/login")
-    public ResponseEntity<String> loginUser(@RequestBody CredentialsRequest req) {
-        var result = authService.login(req.username(), req.password());
-        if (result.status() == AuthService.Status.INVALID) {
-            return ResponseEntity.badRequest().body(result.status().code());
+    public ResponseEntity<Map<String, String>> loginUser(@RequestBody CredentialsRequest req) {
+        return authResponse(authService.login(req.username(), req.password()));
+    }
+
+    // log out: the token stops working immediately
+    @PostMapping("/logout")
+    public String logout(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth) {
+        if (!sessionService.invalidate(BearerAuth.extractToken(auth))) {
+            throw new UnauthenticatedException("invalid or expired token");
         }
-        return ResponseEntity.ok(result.status().code()); // "ok", "wrong-password" or "not-found"
+        return "logged-out";
+    }
+
+    // on success: issue a session token. failures keep the old 200 + result code (400 for invalid input)
+    private ResponseEntity<Map<String, String>> authResponse(AuthService.Result result) {
+        String code = result.status().code();
+        if (result.status() == AuthService.Status.OK) {
+            User user = result.user();
+            String token = sessionService.createSession(user);
+            return ResponseEntity.ok(Map.of("result", code, "username", user.getUsername(), "token", token));
+        }
+        if (result.status() == AuthService.Status.INVALID) {
+            return ResponseEntity.badRequest().body(Map.of("result", code));
+        }
+        return ResponseEntity.ok(Map.of("result", code));
     }
 
     // PROFILE MANAGEMENT
@@ -69,22 +99,20 @@ public class UserController {
             .orElse(Map.of()); // return empty map if user not found
     }
 
-    // update user profile information
+    // update the logged-in user's profile information
     @PutMapping("/profile")
-    public String updateProfile(@RequestBody Map<String, String> req) {
-        String username = req.get("username");
-        if (username == null) return "missing-username";
+    public ResponseEntity<String> updateProfile(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestBody Map<String, String> req) {
+        User user = bearerAuth.require(auth);
+        if (isSomeoneElse(req.get("username"), user)) return forbidden();
 
-        return userRepository.findByUsername(username)
-            .map(user -> {
-                // update only provided fields
-                user.setFullName(req.getOrDefault("fullName", user.getFullName()));
-                user.setEmail(req.getOrDefault("email", user.getEmail()));
-                user.setBio(req.getOrDefault("bio", user.getBio()));
-                userRepository.save(user);
-                return "updated";
-            })
-            .orElse("not-found");
+        // update only provided fields
+        user.setFullName(req.getOrDefault("fullName", user.getFullName()));
+        user.setEmail(req.getOrDefault("email", user.getEmail()));
+        user.setBio(req.getOrDefault("bio", user.getBio()));
+        userRepository.save(user);
+        return ResponseEntity.ok("updated");
     }
 
     // UTILITY ENDPOINTS
@@ -116,34 +144,38 @@ public class UserController {
 
     // FOLLOW / UNFOLLOW 
 
-    // follow another user
+    // follow another user as the logged-in user
     @PostMapping("/follow")
-    public String follow(@RequestBody Map<String,String> req) {
-        String follower  = req.get("follower");
+    public ResponseEntity<String> follow(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestBody Map<String,String> req) {
+        User me = bearerAuth.require(auth);
+        if (isSomeoneElse(req.get("follower"), me)) return forbidden();
+
         String following = req.get("following");
         // validate input
-        if (follower == null 
-         || following == null 
-         || follower.equals(following)) {
-            return "invalid";
+        if (following == null || following.equals(me.getUsername())) {
+            return ResponseEntity.ok("invalid");
         }
-        followService.follow(follower, following);
-        return "ok";
+        followService.follow(me.getUsername(), following);
+        return ResponseEntity.ok("ok");
     }
 
-    // unfollow a user
+    // unfollow a user as the logged-in user
     @DeleteMapping("/follow")
-    public String unfollow(@RequestBody Map<String,String> req) {
-        String follower  = req.get("follower");
+    public ResponseEntity<String> unfollow(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestBody Map<String,String> req) {
+        User me = bearerAuth.require(auth);
+        if (isSomeoneElse(req.get("follower"), me)) return forbidden();
+
         String following = req.get("following");
         // validate input
-        if (follower == null 
-         || following == null 
-         || follower.equals(following)) {
-            return "invalid";
+        if (following == null || following.equals(me.getUsername())) {
+            return ResponseEntity.ok("invalid");
         }
-        followService.unfollow(follower, following);
-        return "ok";
+        followService.unfollow(me.getUsername(), following);
+        return ResponseEntity.ok("ok");
     }
 
     // get list of users following this user
@@ -158,5 +190,16 @@ public class UserController {
     public Map<String,Set<String>> getFollowing(@RequestParam String username) {
         Set<String> following = followService.getFollowing(username);
         return Map.of("following", following);
+    }
+
+    // HELPERS
+
+    // the body names a different user than the token -> trying to act for someone else
+    private static boolean isSomeoneElse(String claimedUsername, User me) {
+        return claimedUsername != null && !claimedUsername.equals(me.getUsername());
+    }
+
+    private static ResponseEntity<String> forbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body("unauthorized");
     }
 }

@@ -1,5 +1,6 @@
 package com.example.mono_backend.controllers;
 
+import com.example.mono_backend.auth.BearerAuth;
 import com.example.mono_backend.dto.PostRequest;
 import com.example.mono_backend.dto.PostResponse;
 import com.example.mono_backend.model.Like;
@@ -10,6 +11,7 @@ import com.example.mono_backend.repository.PostRepository;
 import com.example.mono_backend.repository.UserRepository;
 import com.example.mono_backend.service.FollowService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +22,7 @@ import java.util.Set;
 
 // controller for handling posts
 // allows creating posts, liking/unliking, fetching posts, and managing feeds
+// endpoints that change data need "Authorization: Bearer <token>"; the acting user comes from the token
 
 @CrossOrigin(origins = "http://localhost:3000") // allow frontend requests
 @RestController
@@ -38,33 +41,27 @@ public class PostController {
     @Autowired
     private FollowService followService;
 
-    // create a new post
+    @Autowired
+    private BearerAuth bearerAuth;
+
+    // create a new post as the logged-in user
     @PostMapping
-    public ResponseEntity<String> createPost(@RequestBody PostRequest req) {
-        var optUser = userRepository.findByUsername(req.getUsername());
-        if (optUser.isEmpty()) {
-            return ResponseEntity
-                    .status(HttpStatus.NOT_FOUND)
-                    .body("user-not-found");
-        }
+    public ResponseEntity<String> createPost(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestBody PostRequest req) {
+        User me = bearerAuth.require(auth);
         // create and save new post
-        Post p = new Post(req.getContent(), LocalDateTime.now(), optUser.get());
+        Post p = new Post(req.getContent(), LocalDateTime.now(), me);
         postRepository.save(p);
         return ResponseEntity.ok("post-created");
     }
 
-    // toggle like/unlike on a post
+    // toggle like/unlike on a post as the logged-in user
     @PostMapping("/{id}/like")
-    public ResponseEntity<String> toggleLike(@PathVariable Long id,
-                                             @RequestBody PostRequest req) {
-        // find user
-        var optMe = userRepository.findByUsername(req.getUsername());
-        if (optMe.isEmpty()) {
-            return ResponseEntity
-                    .status(HttpStatus.NOT_FOUND)
-                    .body("user-not-found");
-        }
-        User me = optMe.get();
+    public ResponseEntity<String> toggleLike(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @PathVariable Long id) {
+        User me = bearerAuth.require(auth);
 
         // find post
         var optPost = postRepository.findById(id);
@@ -100,10 +97,11 @@ public class PostController {
     }
 
     // get posts - either all posts or posts by specific user
+    // like status is computed for the logged-in viewer if a token is sent
     @GetMapping
     public List<PostResponse> getPosts(
-            @RequestParam(required = false) String username, // filter by author
-            @RequestParam(required = false) String viewer    // user viewing (for like status)
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestParam(required = false) String username // filter by author
     ) {
         List<Post> posts;
         if (username != null && !username.isBlank()) {
@@ -114,14 +112,10 @@ public class PostController {
             posts = postRepository.findAll();
         }
 
-        // find viewer for like status calculation
-        User viewerUser = null;
-        if (viewer != null && !viewer.isBlank()) {
-            viewerUser = userRepository.findByUsername(viewer).orElse(null);
-        }
+        // viewer for like status calculation (null when anonymous)
+        User finalViewerUser = bearerAuth.optional(auth).orElse(null);
 
         // convert to response DTOs with like status
-        User finalViewerUser = viewerUser;
         return posts.stream()
                 .map(post -> {
                     boolean likedByUser = false;
@@ -141,8 +135,12 @@ public class PostController {
     }
 
     // get personalized feed for user (posts from followed users + own posts)
+    // like status is computed for the logged-in viewer if a token is sent
     @GetMapping("/feed")
-    public List<PostResponse> getFeed(@RequestParam String username) {
+    public List<PostResponse> getFeed(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestParam String username) {
+        User viewer = bearerAuth.optional(auth).orElse(null);
         User me = userRepository.findByUsername(username).orElse(null);
         if (me == null) {
             return List.of(); // return empty feed for unknown user
@@ -163,7 +161,8 @@ public class PostController {
                 .stream()
                 .limit(20)
                 .map(post -> {
-                    boolean likedByMe = likeRepository.findByUserAndPost(me, post).isPresent();
+                    boolean likedByMe = viewer != null
+                            && likeRepository.findByUserAndPost(viewer, post).isPresent();
                     return new PostResponse(
                             post.getId(),
                             post.getAuthor().getUsername(),
@@ -191,8 +190,11 @@ public class PostController {
 
     // delete a post (only by its author)
     @DeleteMapping("/{id}")
-    public ResponseEntity<String> deletePost(@PathVariable Long id,
-                                             @RequestParam String username) {
+    public ResponseEntity<String> deletePost(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @PathVariable Long id) {
+        User me = bearerAuth.require(auth);
+
         // find post
         var optPost = postRepository.findById(id);
         if (optPost.isEmpty()) {
@@ -203,7 +205,7 @@ public class PostController {
         Post post = optPost.get();
 
         // verify ownership
-        if (!post.getAuthor().getUsername().equals(username)) {
+        if (!post.getAuthor().getId().equals(me.getId())) {
             return ResponseEntity
                     .status(HttpStatus.FORBIDDEN)
                     .body("unauthorized");
