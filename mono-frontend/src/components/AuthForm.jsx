@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FiEye, FiEyeOff } from "react-icons/fi"; // icons for password visibility toggle
+import { saveSession } from "../api";
 const asset = (name) => `${import.meta.env.BASE_URL}${name}`;
 console.log("authForm loaded");
 
@@ -23,11 +24,11 @@ export default function AuthForm() {
         body: JSON.stringify({ username, password }),
       });
 
-      const result = await res.text();
+      const { result, token, username: me } = await res.json();
 
       if (result === "ok") {
-        localStorage.setItem("username", username);  // Store username
-        setMessage(`🥳 welcome back, ${username}!`);
+        saveSession(me, token);  // store username + session token
+        setMessage(`🥳 welcome back, ${me}!`);
         navigate("/");
       } else if (result === "wrong-password") {
         setMessage("😕 the password's not quite right.")
@@ -35,6 +36,8 @@ export default function AuthForm() {
         setMessage("⚠️ that username is already taken.")
       } else if (result === "not-found") {
         setMessage("🤔 we couldn't find you. please register.")
+      } else if (result === "invalid") {
+        setMessage("✍️ please fill in a username and password.")
       } else {
         setMessage("🚨 something went wrong. try again later.");
       }

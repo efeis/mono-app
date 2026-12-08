@@ -1,16 +1,17 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { apiFetch, getUsername } from "../api";
 
 export default function EditProfile() {
   const navigate = useNavigate();
-  const username = localStorage.getItem("username");
+  const username = getUsername();
   const [fullName, setFullName] = useState("");
   const [email, setEmail]       = useState("");
   const [bio, setBio]           = useState("");
 
   useEffect(() => {
     if (!username) return;
-    fetch(`${import.meta.env.VITE_BACKEND_URL}/api/users/profile?username=${username}`)
+    apiFetch(`/api/users/profile?username=${encodeURIComponent(username)}`)
       .then(res => res.json())
       .then(data => {
         setFullName(data.fullName || "");
@@ -21,14 +22,16 @@ export default function EditProfile() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const body = { username, fullName, email, bio };
+    const body = { fullName, email, bio }; // the backend takes the user from the token
 
     try {
-      await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/users/profile`, {
+      const res = await apiFetch(`/api/users/profile`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (res.status === 401) return; // apiFetch already sent us to /auth
+      if (!res.ok) throw new Error(`status ${res.status}`);
       navigate(`/profile/${username}`);
     } catch (err) {
       alert("❌ Failed to update profile.");

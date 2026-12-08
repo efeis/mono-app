@@ -1,12 +1,13 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { apiFetch, getUsername } from "../api";
 
 export default function Search() {
   // states to hold the search query, results, and following status
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [followingSet, setFollowingSet] = useState(new Set());
-  const username = localStorage.getItem("username");
+  const username = getUsername();
   const navigate = useNavigate();
 
   // when the query changes, fetch results after a delay
@@ -22,8 +23,8 @@ export default function Search() {
     const handle = setTimeout(async () => {
       try {
         // fetch users matching the query, excluding the current user
-        const res = await fetch(
-          `${import.meta.env.VITE_BACKEND_URL}/api/users/search` +
+        const res = await apiFetch(
+          `/api/users/search` +
             `?q=${encodeURIComponent(query)}` +
             `&me=${encodeURIComponent(username)}`,
           { signal: controller.signal }
@@ -55,12 +56,12 @@ export default function Search() {
   const toggleFollow = async (other) => {
     try {
       const method = followingSet.has(other) ? "DELETE" : "POST";
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/users/follow`,
+      const res = await apiFetch(
+        `/api/users/follow`,
         {
           method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ follower: username, following: other }),
+          body: JSON.stringify({ following: other }), // follower = token's user
         }
       );
       if (res.ok) {

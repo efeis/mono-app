@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Post from "./interaction/Post";
+import { apiFetch, clearSession, getUsername } from "../api";
 
 export default function Profile() {
   const [userPosts, setUserPosts]     = useState([]);
@@ -12,7 +13,7 @@ export default function Profile() {
   const [bio, setBio] = useState("");
   const navigate       = useNavigate();
   const { username: paramUsername } = useParams();
-  const myUsername     = localStorage.getItem("username");
+  const myUsername     = getUsername();
   const username       = paramUsername || myUsername;
   const isOwnProfile   = username === myUsername;
 
@@ -27,8 +28,8 @@ export default function Profile() {
   // 1) Check if profile exists
   async function checkUserExists() {
     try {
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/users/exists?username=${encodeURIComponent(username)}`
+      const res = await apiFetch(
+        `/api/users/exists?username=${encodeURIComponent(username)}`
       );
       const { exists } = await res.json();
       setProfileExists(exists);
@@ -45,11 +46,9 @@ export default function Profile() {
   // 2) Fetch posts & include viewer info
   async function fetchUserPosts() {
     try {
-      const url =
-        `${import.meta.env.VITE_BACKEND_URL}/api/posts`
-        + `?username=${encodeURIComponent(username)}`
-        + `&viewer=${encodeURIComponent(myUsername)}`;
-      const res  = await fetch(url);
+      // like status comes from the session token
+      const res  = await apiFetch(`/api/posts?username=${encodeURIComponent(username)}`);
+      if (!res.ok) throw new Error(`status ${res.status}`);
       const data = await res.json();
       setUserPosts(data.reverse());
     } catch {
@@ -60,8 +59,8 @@ export default function Profile() {
   // 3) Load followers
   async function fetchFollowers() {
     try {
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/users/followers?username=${encodeURIComponent(username)}`
+      const res = await apiFetch(
+        `/api/users/followers?username=${encodeURIComponent(username)}`
       );
       const { followers: list = [] } = await res.json();
       setFollowers(list);
@@ -75,15 +74,12 @@ export default function Profile() {
   async function handleFollowToggle() {
     try {
       const method = isFollowing ? "DELETE" : "POST";
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/users/follow`,
+      const res = await apiFetch(
+        `/api/users/follow`,
         {
           method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            follower:  myUsername,
-            following: username
-          }),
+          body: JSON.stringify({ following: username }), // follower = token's user
         }
       );
       if (res.ok) {
@@ -101,8 +97,8 @@ export default function Profile() {
 
   async function fetchBio() {
     try {
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/users/profile?username=${encodeURIComponent(username)}`
+      const res = await apiFetch(
+        `/api/users/profile?username=${encodeURIComponent(username)}`
       );
       const data = await res.json();
       setBio(data.bio || "");
@@ -113,8 +109,14 @@ export default function Profile() {
     }
   }
 
-  function handleLogout() {
-    localStorage.removeItem("username");
+  async function handleLogout() {
+    try {
+      // invalidate the token on the server; log out locally even if this fails
+      await apiFetch(`/api/users/logout`, { method: "POST" });
+    } catch (err) {
+      console.error("logout request failed", err);
+    }
+    clearSession();
     navigate("/auth");
   }
 
