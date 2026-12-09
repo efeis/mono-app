@@ -23,7 +23,6 @@ import java.util.*;
 // allows user registration, login, profile management, and follow/unfollow operations
 // register/login return a session token; endpoints that change data need "Authorization: Bearer <token>"
 
-@CrossOrigin(origins = "http://localhost:3000") // allow frontend requests
 @RestController
 @RequestMapping("/api/users")
 public class UserController {

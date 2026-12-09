@@ -24,7 +24,6 @@ import java.util.Set;
 // allows creating posts, liking/unliking, fetching posts, and managing feeds
 // endpoints that change data need "Authorization: Bearer <token>"; the acting user comes from the token
 
-@CrossOrigin(origins = "http://localhost:3000") // allow frontend requests
 @RestController
 @RequestMapping("/api/posts")
 public class PostController {
