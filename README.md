@@ -6,7 +6,7 @@ users can register, log in, write posts, follow others, and view a personalized 
 try it here:  
 [efeis.github.io/mono-app/](https://efeis.github.io/mono-app/)
 
-the backend is always online (hosted on Render). the frontend runs on GitHub Pages.
+the backend runs on Render (free tier, so the first request after a quiet period can take a moment). the frontend runs on GitHub Pages.
 
 ---
 
@@ -42,12 +42,12 @@ local: vite dev server       ----------------------->  docker compose backend   
   - [Spring Boot](https://spring.io/projects/spring-boot) 3 REST API, Java 21
   - layers: `controllers` → `service` (auth, sessions, follows) → `repository` (spring data jpa) → `model` (jpa entities)
   - tables: `users`, `posts`, `likes`, `follows`, `sessions` (created by hibernate)
-  - CORS configured to allow cross-origin requests from GitHub Pages (`app.cors.allowed-origins`)
+  - CORS is configured in one place (`CorsConfig`, from `app.cors.allowed-origins` / `APP_CORS_ALLOWED_ORIGINS`) and allows GitHub Pages by default
 - **spring profiles**:
 
   | profile | database | used by |
   |---|---|---|
-  | `demo` | H2 in memory (reset on every restart) | the backend Docker image by default → Render |
+  | `demo` | H2 in memory (reset on every deploy and restart) | the backend Docker image by default → Render |
   | default (none) | H2 file at `/data/mono-demo` | running the jar without a profile |
   | `docker` | MariaDB from env vars | `docker compose` |
   | `test` | H2 in memory | the test suite |
@@ -86,14 +86,15 @@ local: vite dev server       ----------------------->  docker compose backend   
 - `/profile/:username`: view other users' profiles
 
 **API** (🔒 = needs `Authorization: Bearer <token>`):  
-- `POST /api/users/register` — create account, returns `{result, username, token}`  
+- `POST /api/users/register` — create account, returns `{result, username, token}` (`result` is `taken` if the name exists, also when two people register it at the same moment)  
 - `POST /api/users/login` — authenticate, returns `{result, username, token}`  
 - `POST /api/users/logout` 🔒 — end the session  
 - `GET /api/posts/feed?username=` — personalized feed  
 - `POST /api/posts` 🔒 — create post (`{content}`)  
 - `DELETE /api/posts/{id}` 🔒 — delete your own post  
 - `POST /api/posts/{id}/like` 🔒 — like/unlike  
-- `PUT /api/users/profile` 🔒 — update your profile  
+- `GET /api/users/profile?username=` — full name and bio; the e-mail only if the token belongs to that user  
+- `PUT /api/users/profile` 🔒 — update your profile; the e-mail is trimmed, an empty one means no e-mail, and one that another account already has gives 409 `email-taken`  
 - `GET /api/users/search` — search users  
 - `POST/DELETE /api/users/follow` 🔒 — follow/unfollow (`{following}`); following a username that doesn't exist gives 404  
 - ...and more (see Swagger docs at `/swagger-ui/index.html` on the backend)
@@ -155,11 +156,12 @@ cd mono-backend
 ```
 
 - `ControllerTest` and `AuthIntegrationTest`: MockMvc against the full app with H2 (401/403 rules, bcrypt, legacy password upgrade, logout, feed, likes...)
+- `RegisterRaceTest`: the same username reaching the db twice gives `taken`, not a 500
 - `FollowServiceTest`, `SessionServiceTest`, `AuthServiceTest`, `BearerAuthTest`: plain unit tests with Mockito, no spring context
 - GitHub Actions runs `./mvnw -B test` on every push and pull request (`.github/workflows/backend-tests.yml`)
 - coverage report: `mono-backend/target/site/jacoco/index.html` (written by `./mvnw test`)
 
-current coverage (JaCoCo, 73 tests): **89% lines** (318/356), **86% branches** (95/110).
+current coverage (JaCoCo, 79 tests): **89% lines** (334/374), **87% branches** (108/124).
 
 ---
 
@@ -168,7 +170,6 @@ current coverage (JaCoCo, 73 tests): **89% lines** (318/356), **86% branches** (
 - the Render demo uses in-memory H2 (`demo` profile): every deploy (and every restart or free-tier spin-down) starts with an empty database.
 - no pagination; the feed shows the latest 20 posts.
 - no frontend tests.
-- a duplicate e-mail on profile update gives a 500.
 - see the auth limits above.
 
 ---
