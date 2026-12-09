@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 import Post from "./interaction/Post";
+import { apiFetch, getUsername } from "../api";
 
 export default function Home() {
   const [postText, setPostText] = useState("");
   const [posts, setPosts] = useState([]);
-  const username = localStorage.getItem("username");
+  const username = getUsername();
 
   useEffect(() => {
     fetchFeed();
@@ -12,9 +13,10 @@ export default function Home() {
 
   const fetchFeed = async () => {
     try {
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/posts/feed?username=${username}`
+      const res = await apiFetch(
+        `/api/posts/feed?username=${encodeURIComponent(username)}`
       );
+      if (!res.ok) return;
       const data = await res.json();
       setPosts(data);
     } catch (err) {
@@ -25,10 +27,10 @@ export default function Home() {
   const handlePost = async () => {
     if (!postText.trim()) return;
     try {
-      const res = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/posts`, {
+      const res = await apiFetch(`/api/posts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: postText, username }),
+        body: JSON.stringify({ content: postText }),
       });
       if ((await res.text()) === "post-created") {
         setPostText("");

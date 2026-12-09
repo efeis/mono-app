@@ -1,0 +1,19 @@
+# dependencies
+node_modules/
+
+# vite build output
+dist/
+dist-ssr/
+
+# env files: .env and .env.local stay local.
+# .env.production is committed on purpose (only the public backend url, needed by the pages build).
+.env
+.env.local
+.env.*.local
+
+# logs / caches
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.eslintcache
+.vite/

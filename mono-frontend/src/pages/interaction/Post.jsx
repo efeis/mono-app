@@ -1,10 +1,14 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { apiFetch, getUsername } from "../../api";
+
+// public/ files live under the vite base path (/mono-app/ on github pages)
+const asset = (name) => `${import.meta.env.BASE_URL}${name}`;
 
 export default function Post({ post, liked, onToggleLike, onDelete }) {
   const [isLiked, setIsLiked]     = useState(liked);
   const [likeCount, setLikeCount] = useState(post.likes || 0);
-  const me = localStorage.getItem("username");
+  const me = getUsername();
 
   // keep internal state in sync if parent updates
   useEffect(() => {
@@ -28,14 +32,7 @@ export default function Post({ post, liked, onToggleLike, onDelete }) {
     }
 
     try {
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/posts/${post.id}/like`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: me }),
-        }
-      );
+      const res = await apiFetch(`/api/posts/${post.id}/like`, { method: "POST" });
       const result = await res.text();
 
       if (result === "liked") {
@@ -58,10 +55,8 @@ export default function Post({ post, liked, onToggleLike, onDelete }) {
     if (!window.confirm("Are you sure you want to delete this post?")) return;
 
     try {
-      const res = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/posts/${post.id}?username=${me}`,
-        { method: "DELETE" }
-      );
+      const res = await apiFetch(`/api/posts/${post.id}`, { method: "DELETE" });
+      if (res.status === 401) return; // session expired, apiFetch sent us to /auth
       const result = await res.text();
       if (result === "deleted") {
         onDelete?.(post.id);
@@ -143,8 +138,8 @@ export default function Post({ post, liked, onToggleLike, onDelete }) {
         >
           <img
             src={isLiked
-              ? "/mono-heart-liked.svg"
-              : "/mono-heart.svg"}
+              ? asset("mono-heart-liked.svg")
+              : asset("mono-heart.svg")}
             alt="Like"
             style={{ width: "25px" }}
           />

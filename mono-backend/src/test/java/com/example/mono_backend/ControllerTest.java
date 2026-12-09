@@ -4,9 +4,12 @@ package com.example.mono_backend;
 
 import com.example.mono_backend.model.Post;
 import com.example.mono_backend.model.User;
+import com.example.mono_backend.repository.FollowRepository;
+import com.example.mono_backend.repository.LikeRepository;
 import com.example.mono_backend.repository.PostRepository;
+import com.example.mono_backend.repository.SessionRepository;
 import com.example.mono_backend.repository.UserRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.mono_backend.service.SessionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,15 +17,16 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase.Replace;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -36,41 +40,54 @@ class ControllerTest {
     @Autowired MockMvc        mockMvc;    // for making HTTP requests
     @Autowired UserRepository userRepo;   // for test data setup
     @Autowired PostRepository postRepo;   // for test data setup
-    @Autowired ObjectMapper   mapper;     // for JSON serialization
+    @Autowired SessionRepository sessionRepo; // for test data setup
+    @Autowired LikeRepository    likeRepo;    // for test data setup
+    @Autowired FollowRepository  followRepo;  // for test data setup
+    @Autowired SessionService sessionService; // to log test users in
 
     @BeforeEach
     void purge() {
         // clean database before each test
+        sessionRepo.deleteAll();
+        likeRepo.deleteAll();
+        followRepo.deleteAll();
         postRepo.deleteAll();
         userRepo.deleteAll();
+    }
+
+    // "Bearer <token>" for a fresh session of this user
+    private String bearer(User u) {
+        return "Bearer " + sessionService.createSession(u);
     }
 
     @Test
     void testCreatePost() throws Exception {
         // Test: Verify that a valid user can successfully create a new post
         // create a user and then create a post
-        userRepo.save(new User("test", "test123"));
+        User u = userRepo.save(new User("test", "test123"));
         // perform the post request to create a new post
         mockMvc.perform(post("/api/posts")
+                .header(HttpHeaders.AUTHORIZATION, bearer(u))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"username":"test","content":"testing post creation"}
+                    {"content":"testing post creation"}
                     """))
                .andExpect(status().isOk())
                .andExpect(content().string("post-created"));
     }
 
     @Test
-    void testCreatePost_nonExistingUser_returns404() throws Exception {
-        // Test: Verify that attempting to create a post with a non-existing user returns 404
-        // try to create a post with a non-existing user
+    void testCreatePost_withoutToken_returns401() throws Exception {
+        // Test: Verify that creating a post without a token returns 401, even if the body names a real user
+        userRepo.save(new User("ghost", "pw"));
         mockMvc.perform(post("/api/posts")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {"username":"ghost","content":"👻"}
                     """))
-               .andExpect(status().isNotFound())
-               .andExpect(content().string("user-not-found"));
+               .andExpect(status().isUnauthorized())
+               .andExpect(content().string("unauthenticated"));
+        assertEquals(0, postRepo.count());
     }
 
     @Test
@@ -81,7 +98,7 @@ class ControllerTest {
         Post p = postRepo.save(new Post("bye", LocalDateTime.now(), u));
         // perform the delete request
         mockMvc.perform(delete("/api/posts/{id}", p.getId())
-                .param("username", "test"))
+                .header(HttpHeaders.AUTHORIZATION, bearer(u)))
                .andExpect(status().isOk())
                .andExpect(content().string("deleted"));
     }
@@ -91,11 +108,11 @@ class ControllerTest {
         // Test: Verify that a user cannot delete another user's post (returns 403 Forbidden)
         // create two users and a post by one of them
         User doc = userRepo.save(new User("doc","pw"));
-        userRepo.save(new User("marty","pw")); // Only save, no need to assign
+        User marty = userRepo.save(new User("marty","pw"));
         Post p = postRepo.save(new Post("secret", LocalDateTime.now(), doc));
-        // try to delete the post with the other user
+        // try to delete the post with the other user's valid token
         mockMvc.perform(delete("/api/posts/{id}", p.getId())
-                .param("username","marty"))
+                .header(HttpHeaders.AUTHORIZATION, bearer(marty)))
                .andExpect(status().isForbidden())
                .andExpect(content().string("unauthorized"));
     }
@@ -108,8 +125,8 @@ class ControllerTest {
         postRepo.save(new Post("hello", LocalDateTime.now(), u));
         // create another post by the same user
         mockMvc.perform(get("/api/posts")
-                .param("username","marty")
-                .param("viewer", "marty"))
+                .header(HttpHeaders.AUTHORIZATION, bearer(u))
+                .param("username","marty"))
                .andExpect(status().isOk())
                .andExpect(jsonPath("$").isArray())
                .andExpect(jsonPath("$.length()").value(1));
@@ -122,16 +139,15 @@ class ControllerTest {
         User author = userRepo.save(new User("doc","pw"));
         User liker  = userRepo.save(new User("marty","pw"));
         Post p      = postRepo.save(new Post("hey there", LocalDateTime.now(), author));
+        String token = bearer(liker);
         // like the post
         mockMvc.perform(post("/api/posts/{id}/like", p.getId())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("username","marty"))))
+                .header(HttpHeaders.AUTHORIZATION, token))
                .andExpect(status().isOk())
                .andExpect(content().string("liked"));
-        // check that the post has 1 like
+        // liking again toggles back to unliked
         mockMvc.perform(post("/api/posts/{id}/like", p.getId())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("username","marty"))))
+                .header(HttpHeaders.AUTHORIZATION, token))
                .andExpect(status().isOk())
                .andExpect(content().string("unliked"));
     }
@@ -144,10 +160,7 @@ class ControllerTest {
         Post p = postRepo.save(new Post("brooklyn", LocalDateTime.now(), u));
         // try to like the post with the same user
         mockMvc.perform(post("/api/posts/{id}/like", p.getId())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"username":"travis"}
-                    """))
+                .header(HttpHeaders.AUTHORIZATION, bearer(u)))
                .andExpect(status().isBadRequest())
                .andExpect(content().string("cannot-like-own-post"));
     }
@@ -165,12 +178,13 @@ class ControllerTest {
         Post h1 = postRepo.save(new Post("i want to be alone",   LocalDateTime.now(), holly));
         // rick follows travis
         mockMvc.perform(post("/api/users/follow")
+          .header(HttpHeaders.AUTHORIZATION, bearer(rick))
           .contentType(MediaType.APPLICATION_JSON)
           .content(""" 
-            {"follower":"rick","following":"travis"} 
+            {"following":"travis"} 
           """))
           .andExpect(status().isOk());
-        // travis follows holly
+        // rick's feed: own posts + travis, not holly
         mockMvc.perform(get("/api/posts/feed")
           .param("username","rick"))
           .andExpect(status().isOk())
@@ -189,10 +203,10 @@ class ControllerTest {
         Post h1 = postRepo.save(new Post("i want to be alone", LocalDateTime.now(), holly));
         Post h2 = postRepo.save(new Post("anyone who ever gave you confidence is a damned fool", LocalDateTime.now(), holly));
         // norman likes both posts
+        String token = bearer(norman);
         for (Post p : List.of(h1, h2)) {
           mockMvc.perform(post("/api/posts/{id}/like", p.getId())
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(mapper.writeValueAsString(Map.of("username","norman"))))
+            .header(HttpHeaders.AUTHORIZATION, token))
             .andExpect(status().isOk());
         }
         // get liked post IDs for norman
@@ -222,11 +236,11 @@ class ControllerTest {
 
       @Test
       void testGetPosts_onlyViewer_computesLikedByUser() throws Exception {
-        // Test: Verify that the likedByUser field is correctly computed when viewer parameter is provided
+        // Test: Verify that the likedByUser field is computed for the viewer behind the token
         User u = userRepo.save(new User("norman","pw"));
         Post p = postRepo.save(new Post("aaa", LocalDateTime.now(), u));
         // norman likes his own post? should be prevented by the code, so no like in DB:
-        mockMvc.perform(get("/api/posts").param("viewer","norman"))
+        mockMvc.perform(get("/api/posts").header(HttpHeaders.AUTHORIZATION, bearer(u)))
               .andExpect(status().isOk())
               .andExpect(jsonPath("$[0].likedByUser").value(false));
       }
@@ -240,7 +254,10 @@ class ControllerTest {
                       {"username":"frodo","password":"ringbearer"}
                   """))
                 .andExpect(status().isOk())
-                .andExpect(content().string("ok"));
+                .andExpect(jsonPath("$.result").value("ok"))
+                .andExpect(jsonPath("$.username").value("frodo"))
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.password").doesNotExist());
       }
 
       @Test
@@ -253,7 +270,8 @@ class ControllerTest {
                       {"username":"samwise","password":"gardener"}
                   """))
                 .andExpect(status().isOk())
-                .andExpect(content().string("taken"));
+                .andExpect(jsonPath("$.result").value("taken"))
+                .andExpect(jsonPath("$.token").doesNotExist());
       }
 
       @Test
@@ -266,7 +284,9 @@ class ControllerTest {
                       {"username":"aragorn","password":"anduril"}
                   """))
                 .andExpect(status().isOk())
-                .andExpect(content().string("ok"));
+                .andExpect(jsonPath("$.result").value("ok"))
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.password").doesNotExist());
       }
 
       @Test
@@ -279,7 +299,8 @@ class ControllerTest {
                       {"username":"gimli","password":"wrong"}
                   """))
                 .andExpect(status().isOk())
-                .andExpect(content().string("wrong-password"));
+                .andExpect(jsonPath("$.result").value("wrong-password"))
+                .andExpect(jsonPath("$.token").doesNotExist());
       }
 
       @Test
@@ -291,20 +312,72 @@ class ControllerTest {
                       {"username":"sauron","password":"darkness"}
                   """))
                 .andExpect(status().isOk())
-                .andExpect(content().string("not-found"));
+                .andExpect(jsonPath("$.result").value("not-found"));
       }
 
       @Test
       void testUpdateUserProfile_success() throws Exception {
           // Test: Verify that a user can update their profile successfully
-          userRepo.save(new User("legolas", "elf"));
+          User u = userRepo.save(new User("legolas", "elf"));
           mockMvc.perform(put("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(u))
                   .contentType(MediaType.APPLICATION_JSON)
                   .content("""
                       {"username":"legolas","fullName":"Legolas Greenleaf","bio":"Prince of the Woodland Realm"}
                   """))
                 .andExpect(status().isOk())
                 .andExpect(content().string("updated"));
+          assertEquals("Legolas Greenleaf",
+                  userRepo.findByUsername("legolas").orElseThrow().getFullName());
+      }
+
+      @Test
+      void testUpdateUserProfile_emailIsTrimmed_andEmptyEmailIsStoredAsNull() throws Exception {
+          // Test: Verify that e-mails are trimmed and that several users can save an empty e-mail
+          // (used to be a 500: "" violated the unique constraint for the second user)
+          User a = userRepo.save(new User("merry", "pw"));
+          User b = userRepo.save(new User("pippin", "pw"));
+          for (User u : List.of(a, b)) {
+              mockMvc.perform(put("/api/users/profile")
+                      .header(HttpHeaders.AUTHORIZATION, bearer(u))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content("{\"email\":\"   \",\"bio\":\"hobbit\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("updated"));
+              assertNull(userRepo.findByUsername(u.getUsername()).orElseThrow().getEmail());
+          }
+          mockMvc.perform(put("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(a))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\"  merry@shire.me  \"}"))
+                .andExpect(status().isOk());
+          assertEquals("merry@shire.me", userRepo.findByUsername("merry").orElseThrow().getEmail());
+      }
+
+      @Test
+      void testUpdateUserProfile_emailOfAnotherUser_returns409() throws Exception {
+          // Test: Verify that taking another user's e-mail returns 409 instead of a 500
+          User frodo = new User("frodo", "pw");
+          frodo.setEmail("frodo@shire.me");
+          userRepo.save(frodo);
+          User sam = userRepo.save(new User("sam", "pw"));
+
+          mockMvc.perform(put("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(sam))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\" Frodo@Shire.me \",\"bio\":\"gardener\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string("email-taken"));
+          User samAfter = userRepo.findByUsername("sam").orElseThrow();
+          assertNull(samAfter.getEmail());
+          assertNull(samAfter.getBio()); // nothing saved
+
+          // saving your own e-mail again is fine
+          mockMvc.perform(put("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(userRepo.findByUsername("frodo").orElseThrow()))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\"frodo@shire.me\"}"))
+                .andExpect(status().isOk());
       }
 
       @Test
@@ -314,13 +387,45 @@ class ControllerTest {
           u.setFullName("Lady Galadriel");
           u.setEmail("galadriel@lorien.org");
           u.setBio("Bearer of Nenya");
-          userRepo.save(u);
+          u = userRepo.save(u);
+          // the owner sees everything, including the e-mail
           mockMvc.perform(get("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(u))
                   .param("username", "galadriel"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Lady Galadriel"))
                 .andExpect(jsonPath("$.email").value("galadriel@lorien.org"))
                 .andExpect(jsonPath("$.bio").value("Bearer of Nenya"));
+      }
+
+      @Test
+      void testGetUserProfile_emailHiddenFromOthersAndAnonymous() throws Exception {
+          // Test: Verify that the e-mail is only returned to the profile's owner
+          User u = new User("galadriel", "mirror");
+          u.setFullName("Lady Galadriel");
+          u.setEmail("galadriel@lorien.org");
+          u.setBio("Bearer of Nenya");
+          userRepo.save(u);
+          User other = userRepo.save(new User("gimli", "axe"));
+
+          // another logged-in user
+          mockMvc.perform(get("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(other))
+                  .param("username", "galadriel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Lady Galadriel"))
+                .andExpect(jsonPath("$.bio").value("Bearer of Nenya"))
+                .andExpect(jsonPath("$.email").doesNotExist());
+          // no token at all
+          mockMvc.perform(get("/api/users/profile").param("username", "galadriel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Lady Galadriel"))
+                .andExpect(jsonPath("$.email").doesNotExist());
+          // an invalid token is still a 401, like on the other read endpoints
+          mockMvc.perform(get("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, "Bearer nope")
+                  .param("username", "galadriel"))
+                .andExpect(status().isUnauthorized());
       }
 
       @Test
@@ -339,18 +444,40 @@ class ControllerTest {
       @Test
       void testFollowAndUnfollowEndpoints() throws Exception {
         // Test: Verify that users can follow and unfollow other users successfully
-        userRepo.save(new User("rocky","pw"));
+        User rocky = userRepo.save(new User("rocky","pw"));
         userRepo.save(new User("adrian","pw"));
+        String token = bearer(rocky);
         // follow
         mockMvc.perform(post("/api/users/follow")
+                .header(HttpHeaders.AUTHORIZATION, token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"follower\":\"rocky\",\"following\":\"adrian\"}"))
-              .andExpect(status().isOk());
+                .content("{\"following\":\"adrian\"}"))
+              .andExpect(status().isOk())
+              .andExpect(content().string("ok"));
+        assertTrue(
+                followRepo.findByFollowerAndFollowing("rocky", "adrian").isPresent());
         // unfollow
         mockMvc.perform(delete("/api/users/follow")
+                .header(HttpHeaders.AUTHORIZATION, token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"follower\":\"rocky\",\"following\":\"adrian\"}"))
-              .andExpect(status().isOk());
+                .content("{\"following\":\"adrian\"}"))
+              .andExpect(status().isOk())
+              .andExpect(content().string("ok"));
+        assertTrue(
+                followRepo.findByFollowerAndFollowing("rocky", "adrian").isEmpty());
+      }
+
+      @Test
+      void testFollowUnknownUser_returns404() throws Exception {
+        // Test: Verify that following a username that does not exist returns 404 and stores nothing
+        User rocky = userRepo.save(new User("rocky","pw"));
+        mockMvc.perform(post("/api/users/follow")
+                .header(HttpHeaders.AUTHORIZATION, bearer(rocky))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"following\":\"apollo\"}"))
+              .andExpect(status().isNotFound())
+              .andExpect(content().string("user-not-found"));
+        assertEquals(0, followRepo.count());
       }
 
       @Test
@@ -367,8 +494,9 @@ class ControllerTest {
         // Test: Verify that attempting to delete a non-existent post returns 404
         // try to delete a post that does not exist
         // this should return a 404 status with a specific message
+        User anyone = userRepo.save(new User("anyone", "pw"));
         mockMvc.perform(delete("/api/posts/{id}", 999L)
-          .param("username","anyone"))
+          .header(HttpHeaders.AUTHORIZATION, bearer(anyone)))
           .andExpect(status().isNotFound())
           .andExpect(content().string("post-not-found"));
       }

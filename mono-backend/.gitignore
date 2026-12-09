@@ -1,0 +1,18 @@
+# maven build output
+target/
+
+# ide
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.factorypath
+.vscode/
+
+# local h2 database files
+*.mv.db
+*.trace.db
+
+# local env
+.env

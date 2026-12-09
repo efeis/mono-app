@@ -27,14 +27,6 @@ jobs:
           cache: 'npm'
           cache-dependency-path: mono-frontend/package-lock.json
 
-      - name: Print working dir & files (debug)
-        run: |
-          pwd
-          ls -la
-          node -v
-          npm -v
-          cat package.json
-
       - name: Install deps
         run: npm ci || npm install
 

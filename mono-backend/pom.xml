@@ -42,6 +42,12 @@
       <version>3.3.3</version>
     </dependency>
 
+    <!-- BCrypt password hashing (only the crypto module, not the full spring security starter) -->
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-crypto</artifactId>
+    </dependency>
+
     <!-- Swagger / OpenAPI UI -->
     <dependency>
       <groupId>org.springdoc</groupId>
@@ -87,7 +93,7 @@
       <plugin>
         <groupId>org.jacoco</groupId>
         <artifactId>jacoco-maven-plugin</artifactId>
-        <version>0.8.10</version>
+        <version>0.8.12</version>
         <executions>
           <execution>
             <goals>
@@ -96,7 +102,7 @@
           </execution>
           <execution>
             <id>report</id>
-            <phase>prepare-package</phase>
+            <phase>test</phase> <!-- so ./mvnw test writes target/site/jacoco/index.html -->
             <goals>
               <goal>report</goal>
             </goals>

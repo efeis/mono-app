@@ -21,5 +21,7 @@ COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
 ENV JAVA_OPTS=""
 
-# Use H2 demo profile
-CMD ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar --spring.profiles.active=demo"]
+# H2 demo profile by default (render). docker-compose sets SPRING_PROFILES_ACTIVE=docker for mariadb.
+# (a --spring.profiles.active=... cli arg would override the env var, so the profile is only set here)
+ENV SPRING_PROFILES_ACTIVE=demo
+CMD ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]

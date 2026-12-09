@@ -1,10 +1,10 @@
 package com.example.mono_backend.dto;
 
 // POST REQUEST DTO
-// data transfer object for incoming post creation and like requests
+// data transfer object for incoming post creation requests.
+// the author is taken from the bearer token, not from the body.
 public class PostRequest {
     private String content;  // post content
-    private String username; // user making the request
 
     // getters and setters
     public String getContent() {
@@ -13,13 +13,5 @@ public class PostRequest {
 
     public void setContent(String content) {
         this.content = content;
-    }
-
-    public String getUsername() {
-        return username;
-    }
-
-    public void setUsername(String username) {
-        this.username = username;
     }
 }

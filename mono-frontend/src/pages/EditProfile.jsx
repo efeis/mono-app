@@ -1,34 +1,51 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { apiFetch, getUsername } from "../api";
 
 export default function EditProfile() {
   const navigate = useNavigate();
-  const username = localStorage.getItem("username");
+  const username = getUsername();
   const [fullName, setFullName] = useState("");
   const [email, setEmail]       = useState("");
   const [bio, setBio]           = useState("");
+  // fields the user already typed in: the profile that loads afterwards must not overwrite them
+  const edited = useRef(new Set());
+  const change = (field, setter) => (e) => {
+    edited.current.add(field);
+    setter(e.target.value);
+  };
 
   useEffect(() => {
     if (!username) return;
-    fetch(`${import.meta.env.VITE_BACKEND_URL}/api/users/profile?username=${username}`)
+    let cancelled = false;
+    apiFetch(`/api/users/profile?username=${encodeURIComponent(username)}`)
       .then(res => res.json())
       .then(data => {
-        setFullName(data.fullName || "");
-        setEmail(data.email || "");
-        setBio(data.bio || "");
-      });
+        if (cancelled) return;
+        if (!edited.current.has("fullName")) setFullName(data.fullName || "");
+        if (!edited.current.has("email"))    setEmail(data.email || "");
+        if (!edited.current.has("bio"))      setBio(data.bio || "");
+      })
+      .catch(err => console.error("failed to load profile", err));
+    return () => { cancelled = true; };
   }, [username]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const body = { username, fullName, email, bio };
+    const body = { fullName, email, bio }; // the backend takes the user from the token
 
     try {
-      await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/users/profile`, {
+      const res = await apiFetch(`/api/users/profile`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (res.status === 401) return; // apiFetch already sent us to /auth
+      if (res.status === 409) {
+        alert("📧 that e-mail is already used by another account.");
+        return;
+      }
+      if (!res.ok) throw new Error(`status ${res.status}`);
       navigate(`/profile/${username}`);
     } catch (err) {
       alert("❌ Failed to update profile.");
@@ -51,20 +68,20 @@ export default function EditProfile() {
         <input
           type="text"
           value={fullName}
-          onChange={(e) => setFullName(e.target.value)}
+          onChange={change("fullName", setFullName)}
           placeholder="full name"
           style={inputStyle}
         />
         <input
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={change("email", setEmail)}
           placeholder="email address"
           style={inputStyle}
         />
         <textarea
           value={bio}
-          onChange={(e) => setBio(e.target.value)}
+          onChange={change("bio", setBio)}
           placeholder="short bio"
           rows={4}
           style={{ ...inputStyle, resize: "vertical" }}

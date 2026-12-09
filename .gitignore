@@ -1,0 +1,14 @@
+# os / editor junk
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+*.swp
+
+# local secrets (docker compose reads DB_PASSWORD etc. from here)
+.env
+.env.local
+.env.*.local
+
+# logs
+*.log
