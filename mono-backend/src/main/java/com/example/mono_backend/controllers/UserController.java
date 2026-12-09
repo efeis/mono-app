@@ -180,6 +180,9 @@ public class UserController {
         if (following == null || following.equals(me.getUsername())) {
             return ResponseEntity.ok("invalid");
         }
+        if (userRepository.findByUsername(following).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("user-not-found");
+        }
         followService.follow(me.getUsername(), following);
         return ResponseEntity.ok("ok");
     }

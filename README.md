@@ -95,7 +95,7 @@ local: vite dev server       ----------------------->  docker compose backend   
 - `POST /api/posts/{id}/like` 🔒 — like/unlike  
 - `PUT /api/users/profile` 🔒 — update your profile  
 - `GET /api/users/search` — search users  
-- `POST/DELETE /api/users/follow` 🔒 — follow/unfollow (`{following}`)  
+- `POST/DELETE /api/users/follow` 🔒 — follow/unfollow (`{following}`); following a username that doesn't exist gives 404  
 - ...and more (see Swagger docs at `/swagger-ui/index.html` on the backend)
 
 ---
@@ -168,7 +168,7 @@ current coverage (JaCoCo, 73 tests): **89% lines** (318/356), **86% branches** (
 - the Render demo uses in-memory H2 (`demo` profile): every deploy (and every restart or free-tier spin-down) starts with an empty database.
 - no pagination; the feed shows the latest 20 posts.
 - no frontend tests.
-- you can follow usernames that don't exist, and a duplicate e-mail on profile update gives a 500.
+- a duplicate e-mail on profile update gives a 500.
 - see the auth limits above.
 
 ---

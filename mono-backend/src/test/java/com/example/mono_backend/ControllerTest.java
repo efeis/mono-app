@@ -468,6 +468,19 @@ class ControllerTest {
       }
 
       @Test
+      void testFollowUnknownUser_returns404() throws Exception {
+        // Test: Verify that following a username that does not exist returns 404 and stores nothing
+        User rocky = userRepo.save(new User("rocky","pw"));
+        mockMvc.perform(post("/api/users/follow")
+                .header(HttpHeaders.AUTHORIZATION, bearer(rocky))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"following\":\"apollo\"}"))
+              .andExpect(status().isNotFound())
+              .andExpect(content().string("user-not-found"));
+        assertEquals(0, followRepo.count());
+      }
+
+      @Test
       void testGetFeed_unknownUser_emptyList() throws Exception {
         // Test: Verify that requesting feed for non-existent user returns empty list
         mockMvc.perform(get("/api/posts/feed").param("username","ghostface"))
