@@ -387,13 +387,45 @@ class ControllerTest {
           u.setFullName("Lady Galadriel");
           u.setEmail("galadriel@lorien.org");
           u.setBio("Bearer of Nenya");
-          userRepo.save(u);
+          u = userRepo.save(u);
+          // the owner sees everything, including the e-mail
           mockMvc.perform(get("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(u))
                   .param("username", "galadriel"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Lady Galadriel"))
                 .andExpect(jsonPath("$.email").value("galadriel@lorien.org"))
                 .andExpect(jsonPath("$.bio").value("Bearer of Nenya"));
+      }
+
+      @Test
+      void testGetUserProfile_emailHiddenFromOthersAndAnonymous() throws Exception {
+          // Test: Verify that the e-mail is only returned to the profile's owner
+          User u = new User("galadriel", "mirror");
+          u.setFullName("Lady Galadriel");
+          u.setEmail("galadriel@lorien.org");
+          u.setBio("Bearer of Nenya");
+          userRepo.save(u);
+          User other = userRepo.save(new User("gimli", "axe"));
+
+          // another logged-in user
+          mockMvc.perform(get("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(other))
+                  .param("username", "galadriel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Lady Galadriel"))
+                .andExpect(jsonPath("$.bio").value("Bearer of Nenya"))
+                .andExpect(jsonPath("$.email").doesNotExist());
+          // no token at all
+          mockMvc.perform(get("/api/users/profile").param("username", "galadriel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Lady Galadriel"))
+                .andExpect(jsonPath("$.email").doesNotExist());
+          // an invalid token is still a 401, like on the other read endpoints
+          mockMvc.perform(get("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, "Bearer nope")
+                  .param("username", "galadriel"))
+                .andExpect(status().isUnauthorized());
       }
 
       @Test

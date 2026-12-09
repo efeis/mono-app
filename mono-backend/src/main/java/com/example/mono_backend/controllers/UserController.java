@@ -89,14 +89,22 @@ public class UserController {
     // PROFILE MANAGEMENT
 
     // get user profile information
+    // fullName and bio are public; the e-mail is only included when the token belongs to that user
     @GetMapping("/profile")
-    public Map<String, String> getProfile(@RequestParam String username) {
+    public Map<String, String> getProfile(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+            @RequestParam String username) {
+        User viewer = bearerAuth.optional(auth).orElse(null);
         return userRepository.findByUsername(username)
-            .map(user -> Map.of(
-                "fullName", Optional.ofNullable(user.getFullName()).orElse(""),
-                "email",    Optional.ofNullable(user.getEmail()).orElse(""),
-                "bio",      Optional.ofNullable(user.getBio()).orElse("")
-            ))
+            .map(user -> {
+                Map<String, String> profile = new LinkedHashMap<>();
+                profile.put("fullName", Optional.ofNullable(user.getFullName()).orElse(""));
+                profile.put("bio",      Optional.ofNullable(user.getBio()).orElse(""));
+                if (viewer != null && viewer.getId().equals(user.getId())) {
+                    profile.put("email", Optional.ofNullable(user.getEmail()).orElse(""));
+                }
+                return profile;
+            })
             .orElse(Map.of()); // return empty map if user not found
     }
 

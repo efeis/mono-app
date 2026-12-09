@@ -63,7 +63,7 @@ local: vite dev server       ----------------------->  docker compose backend   
 - every endpoint that **changes data** (create/delete post, like/unlike, follow/unfollow, profile update, logout) needs a valid token. the acting user always comes from the token, never from a `username` param or body field.
   - no / unknown / expired token → **401**
   - valid token, but someone else's post (or another username in the body) → **403**
-- **read endpoints** (feed, posts, profiles, search, followers) stay public. if a token is sent, like status is computed for that user; a token that is sent but invalid is still a 401, so the frontend notices an expired session.
+- **read endpoints** (feed, posts, profiles, search, followers) stay public. if a token is sent, like status is computed for that user and your own profile includes your e-mail; a token that is sent but invalid is still a 401, so the frontend notices an expired session.
 - `POST /api/users/logout` deletes the session, so the token stops working immediately (other devices stay logged in).
 
 **limits** (it's a portfolio project, not a bank):
@@ -72,7 +72,7 @@ local: vite dev server       ----------------------->  docker compose backend   
 - login says whether a username exists (`not-found` vs `wrong-password`), and so does `/api/users/exists`.
 - no "log out everywhere", no token refresh; a session just ends after 7 days or on logout. expired rows are cleaned up lazily (on lookup and on each new login).
 - legacy plain-text passwords stay in the db until that user logs in again.
-- profiles (including e-mail) are public to anyone who knows the username.
+- profiles (full name and bio) are public to anyone who knows the username; the e-mail is only returned to its owner.
 - relies on Render / GitHub Pages for HTTPS.
 
 ---

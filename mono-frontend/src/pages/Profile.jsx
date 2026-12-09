@@ -188,7 +188,8 @@ export default function Profile() {
             fontFamily: "NotoSansMono",
           }}>
             <p><strong>full name:</strong> {fullName || "-"}</p>
-            <p><strong>e-mail:</strong> {email || "-"}</p>
+            {/* the backend only sends the e-mail to its owner */}
+            {isOwnProfile && <p><strong>e-mail:</strong> {email || "-"}</p>}
             <p><strong>bio:</strong> {bio || "-"}</p>
           </div>
         </div>
