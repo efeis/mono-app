@@ -332,6 +332,55 @@ class ControllerTest {
       }
 
       @Test
+      void testUpdateUserProfile_emailIsTrimmed_andEmptyEmailIsStoredAsNull() throws Exception {
+          // Test: Verify that e-mails are trimmed and that several users can save an empty e-mail
+          // (used to be a 500: "" violated the unique constraint for the second user)
+          User a = userRepo.save(new User("merry", "pw"));
+          User b = userRepo.save(new User("pippin", "pw"));
+          for (User u : List.of(a, b)) {
+              mockMvc.perform(put("/api/users/profile")
+                      .header(HttpHeaders.AUTHORIZATION, bearer(u))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content("{\"email\":\"   \",\"bio\":\"hobbit\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("updated"));
+              assertNull(userRepo.findByUsername(u.getUsername()).orElseThrow().getEmail());
+          }
+          mockMvc.perform(put("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(a))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\"  merry@shire.me  \"}"))
+                .andExpect(status().isOk());
+          assertEquals("merry@shire.me", userRepo.findByUsername("merry").orElseThrow().getEmail());
+      }
+
+      @Test
+      void testUpdateUserProfile_emailOfAnotherUser_returns409() throws Exception {
+          // Test: Verify that taking another user's e-mail returns 409 instead of a 500
+          User frodo = new User("frodo", "pw");
+          frodo.setEmail("frodo@shire.me");
+          userRepo.save(frodo);
+          User sam = userRepo.save(new User("sam", "pw"));
+
+          mockMvc.perform(put("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(sam))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\" Frodo@Shire.me \",\"bio\":\"gardener\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string("email-taken"));
+          User samAfter = userRepo.findByUsername("sam").orElseThrow();
+          assertNull(samAfter.getEmail());
+          assertNull(samAfter.getBio()); // nothing saved
+
+          // saving your own e-mail again is fine
+          mockMvc.perform(put("/api/users/profile")
+                  .header(HttpHeaders.AUTHORIZATION, bearer(userRepo.findByUsername("frodo").orElseThrow()))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"email\":\"frodo@shire.me\"}"))
+                .andExpect(status().isOk());
+      }
+
+      @Test
       void testGetUserProfile_success() throws Exception {
           // Test: Verify that a user's profile can be retrieved successfully
           User u = new User("galadriel", "mirror");

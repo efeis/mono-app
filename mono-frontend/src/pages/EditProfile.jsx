@@ -31,6 +31,10 @@ export default function EditProfile() {
         body: JSON.stringify(body),
       });
       if (res.status === 401) return; // apiFetch already sent us to /auth
+      if (res.status === 409) {
+        alert("📧 that e-mail is already used by another account.");
+        return;
+      }
       if (!res.ok) throw new Error(`status ${res.status}`);
       navigate(`/profile/${username}`);
     } catch (err) {

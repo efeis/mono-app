@@ -12,4 +12,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsernameIgnoreCase(String username);
     List<User> findByUsernameContainingIgnoreCase(String q);
     Optional<User> findByUsername(String username);
+    // is this e-mail used by any account other than the given one?
+    boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
 }

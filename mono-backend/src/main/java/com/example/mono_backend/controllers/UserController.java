@@ -11,6 +11,7 @@ import com.example.mono_backend.service.AuthService;
 import com.example.mono_backend.service.FollowService;
 import com.example.mono_backend.service.SessionService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -107,11 +108,25 @@ public class UserController {
         User user = bearerAuth.require(auth);
         if (isSomeoneElse(req.get("username"), user)) return forbidden();
 
+        // e-mail is unique: store it trimmed, store "" as null (no e-mail), 409 if someone else has it
+        if (req.containsKey("email")) {
+            String email = req.get("email") == null ? "" : req.get("email").trim();
+            if (email.isEmpty()) {
+                email = null;
+            } else if (userRepository.existsByEmailIgnoreCaseAndIdNot(email, user.getId())) {
+                return emailTaken();
+            }
+            user.setEmail(email);
+        }
+
         // update only provided fields
         user.setFullName(req.getOrDefault("fullName", user.getFullName()));
-        user.setEmail(req.getOrDefault("email", user.getEmail()));
         user.setBio(req.getOrDefault("bio", user.getBio()));
-        userRepository.save(user);
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            return emailTaken(); // same e-mail saved by someone else in the meantime
+        }
         return ResponseEntity.ok("updated");
     }
 
@@ -197,6 +212,10 @@ public class UserController {
     // the body names a different user than the token -> trying to act for someone else
     private static boolean isSomeoneElse(String claimedUsername, User me) {
         return claimedUsername != null && !claimedUsername.equals(me.getUsername());
+    }
+
+    private static ResponseEntity<String> emailTaken() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body("email-taken");
     }
 
     private static ResponseEntity<String> forbidden() {
