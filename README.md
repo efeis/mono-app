@@ -21,8 +21,8 @@ the backend is always online (hosted on Render). the frontend runs on GitHub Pag
 - **search** for users to follow
 - responsive, minimalist design
 
-> all data is stored server-side (H2 database on Render, MariaDB when you run it with docker compose).  
-> the app is intended for demo and portfolio use, data may be reset if the backend is redeployed.
+> all data is stored server-side. the Render demo runs the `demo` profile: an **in-memory H2 database that resets on every deploy** (and every restart). MariaDB is used when you run it with docker compose.  
+> the app is intended for demo and portfolio use, so don't expect accounts or posts on the live demo to stick around.
 
 ---
 
@@ -165,7 +165,7 @@ current coverage (JaCoCo, 73 tests): **89% lines** (318/356), **86% branches** (
 
 ## known limitations
 
-- the Render demo uses H2, so data can be wiped on redeploys/restarts.
+- the Render demo uses in-memory H2 (`demo` profile): every deploy (and every restart or free-tier spin-down) starts with an empty database.
 - no pagination; the feed shows the latest 20 posts.
 - no frontend tests.
 - you can follow usernames that don't exist, and a duplicate e-mail on profile update gives a 500.
@@ -185,7 +185,7 @@ current coverage (JaCoCo, 73 tests): **89% lines** (318/356), **86% branches** (
 ## troubleshooting
 
 - **cannot connect to backend**: try refreshing; backend may be waking up (since i use Render free tier :p)
-- **data lost**: backend may have been redeployed (all data resets in that case)
+- **data lost**: the Render backend uses in-memory H2, so every deploy or restart wipes all accounts and posts
 - **sent back to the login page**: your session expired or the backend was reset, just log in again
 - **UI glitches**: refresh or try a different browser
 
