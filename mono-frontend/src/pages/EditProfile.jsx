@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, getUsername } from "../api";
 
@@ -8,16 +8,26 @@ export default function EditProfile() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail]       = useState("");
   const [bio, setBio]           = useState("");
+  // fields the user already typed in: the profile that loads afterwards must not overwrite them
+  const edited = useRef(new Set());
+  const change = (field, setter) => (e) => {
+    edited.current.add(field);
+    setter(e.target.value);
+  };
 
   useEffect(() => {
     if (!username) return;
+    let cancelled = false;
     apiFetch(`/api/users/profile?username=${encodeURIComponent(username)}`)
       .then(res => res.json())
       .then(data => {
-        setFullName(data.fullName || "");
-        setEmail(data.email || "");
-        setBio(data.bio || "");
-      });
+        if (cancelled) return;
+        if (!edited.current.has("fullName")) setFullName(data.fullName || "");
+        if (!edited.current.has("email"))    setEmail(data.email || "");
+        if (!edited.current.has("bio"))      setBio(data.bio || "");
+      })
+      .catch(err => console.error("failed to load profile", err));
+    return () => { cancelled = true; };
   }, [username]);
 
   const handleSubmit = async (e) => {
@@ -58,20 +68,20 @@ export default function EditProfile() {
         <input
           type="text"
           value={fullName}
-          onChange={(e) => setFullName(e.target.value)}
+          onChange={change("fullName", setFullName)}
           placeholder="full name"
           style={inputStyle}
         />
         <input
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={change("email", setEmail)}
           placeholder="email address"
           style={inputStyle}
         />
         <textarea
           value={bio}
-          onChange={(e) => setBio(e.target.value)}
+          onChange={change("bio", setBio)}
           placeholder="short bio"
           rows={4}
           style={{ ...inputStyle, resize: "vertical" }}
