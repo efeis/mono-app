@@ -7,6 +7,7 @@ package com.example.mono_backend.service;
 
 import com.example.mono_backend.model.User;
 import com.example.mono_backend.repository.UserRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -48,8 +49,13 @@ public class AuthService {
         if (isBlank(username) || isBlank(password)) return Result.of(Status.INVALID);
         if (userRepository.existsByUsernameIgnoreCase(username)) return Result.of(Status.TAKEN);
 
-        User user = userRepository.save(new User(username, passwordEncoder.encode(password)));
-        return new Result(Status.OK, user);
+        try {
+            User user = userRepository.save(new User(username, passwordEncoder.encode(password)));
+            return new Result(Status.OK, user);
+        } catch (DataIntegrityViolationException e) {
+            // someone registered the same username between the check above and this save
+            return Result.of(Status.TAKEN);
+        }
     }
 
     // check username + password

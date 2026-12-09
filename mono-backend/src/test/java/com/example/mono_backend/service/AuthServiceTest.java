@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -55,6 +56,19 @@ class AuthServiceTest {
         assertEquals(Status.TAKEN, result.status());
         assertNull(result.user());
         verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void register_raceOnSave_returnsTakenInsteadOfError() {
+        // the existence check passes, but another request saved the same username first
+        when(userRepository.existsByUsernameIgnoreCase("frodo")).thenReturn(false);
+        when(userRepository.save(any(User.class)))
+            .thenThrow(new DataIntegrityViolationException("unique constraint on users.username"));
+
+        var result = authService.register("frodo", "ringbearer");
+
+        assertEquals(Status.TAKEN, result.status());
+        assertNull(result.user());
     }
 
     @Test
