@@ -2,6 +2,9 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch, getUsername } from "../../api";
 
+// public/ files live under the vite base path (/mono-app/ on github pages)
+const asset = (name) => `${import.meta.env.BASE_URL}${name}`;
+
 export default function Post({ post, liked, onToggleLike, onDelete }) {
   const [isLiked, setIsLiked]     = useState(liked);
   const [likeCount, setLikeCount] = useState(post.likes || 0);
@@ -135,8 +138,8 @@ export default function Post({ post, liked, onToggleLike, onDelete }) {
         >
           <img
             src={isLiked
-              ? "/mono-heart-liked.svg"
-              : "/mono-heart.svg"}
+              ? asset("mono-heart-liked.svg")
+              : asset("mono-heart.svg")}
             alt="Like"
             style={{ width: "25px" }}
           />

@@ -71,7 +71,7 @@ export default function AuthForm() {
 
         {/* LOGO AND HEADING */}
         <img
-          src="/logo-4x.png"
+          src={asset("logo-4x.png")}
           alt="Mono Logo"
           style={{
             width: "100px",
